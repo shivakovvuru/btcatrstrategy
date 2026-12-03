@@ -1,0 +1,282 @@
+//@version=6
+// =====================================================================================
+//  BTC 4H Trend Breakout · fixed 1:3 risk-reward · INR lot sizing (1 lot = 0.001 BTC)
+// -------------------------------------------------------------------------------------
+//  USE ON: BINANCE:BTCUSDT (or your BTC perpetual) · 4-HOUR chart
+//
+//  ENTRY (checked only when a 4H candle CLOSES)
+//    BUY  : close > highest high of previous 40 candles AND close > EMA 200 AND ADX(14) >= 20
+//    SELL : close < lowest low  of previous 40 candles AND close < EMA 200 AND ADX(14) >= 20
+//    -> enter at market at the OPEN of the next 4H candle. One trade at a time.
+//
+//  EXIT 1 – STOP LOSS (SL)
+//    Stop distance D = 2 x ATR(14) of the signal candle.
+//    LONG SL = entry - D      SHORT SL = entry + D      (never moved)
+//
+//  EXIT 2 – TARGET 1:3 (TP)
+//    LONG TP = entry + 3 x D  SHORT TP = entry - 3 x D  (limit order)
+//    Place SL and TP together as a bracket/OCO order right after entry.
+//
+//  RISK
+//    Risk per trade = capital x daily risk % / max losing trades per day.
+//    Lots = floor( risk INR / ((D x 0.001 + fees per lot) x USD/INR) ).
+//    After the day's loss limit is hit, no new entries that IST day.
+//
+//  Chart markers: BUY / SELL label = signal (enter next open) · grey line = entry ·
+//  red line = SL · green line = TP · "SL hit" / "TP 1:3 hit" label = trade closed.
+//  If one candle touches both SL and TP, the SL is assumed first (conservative).
+// =====================================================================================
+indicator("BTC 4H Trend Breakout 1:3 (INR lots)", shorttitle = "BTC4H BRK 1:3", overlay = true, max_labels_count = 500)
+
+// ───────────────────────────── Inputs ─────────────────────────────
+grpS = "Strategy"
+lookback  = input.int(40, "Breakout lookback (candles)", minval = 5, group = grpS)
+emaLen    = input.int(200, "Trend EMA length", minval = 10, group = grpS)
+adxLen    = input.int(14, "ADX length", minval = 2, group = grpS)
+adxMin    = input.float(20.0, "Minimum ADX", minval = 0, group = grpS)
+atrLen    = input.int(14, "ATR length", minval = 2, group = grpS)
+atrMult   = input.float(2.0, "Stop distance = ATR ×", minval = 0.1, step = 0.1, group = grpS)
+rr        = input.float(3.0, "Reward : risk", minval = 0.5, step = 0.5, group = grpS)
+startTime = input.time(timestamp("01 Dec 2024 00:00 +0000"), "Take signals from", group = grpS)
+
+grpR = "Risk & lot sizing (INR)"
+capital     = input.float(50000.0, "Capital (₹)", minval = 1000, step = 1000, group = grpR)
+dailyRisk   = input.float(2.0, "Daily risk (% of capital)", minval = 0.1, step = 0.1, group = grpR)
+maxLosses   = input.int(1, "Max losing trades per IST day", minval = 1, group = grpR, tooltip = "Risk per trade = daily risk ÷ this")
+lotSize     = input.float(0.001, "1 lot = (BTC)", minval = 0.00001, group = grpR)
+fx          = input.float(85.0, "USD → INR rate", minval = 1, group = grpR, tooltip = "Delta Exchange India uses a fixed ₹85/$")
+feePct      = input.float(0.059, "Fee per side (%)", minval = 0, step = 0.001, group = grpR, tooltip = "0.05% taker + 18% GST")
+slipPct     = input.float(0.02, "Slippage per market order (%)", minval = 0, step = 0.01, group = grpR)
+maxNotional = input.float(20.0, "Max position size (× capital)", minval = 1, group = grpR)
+inclCosts   = input.bool(true, "Include fees in lot sizing", group = grpR)
+compound    = input.bool(true, "Compound (size on current equity)", group = grpR)
+useDaily    = input.bool(true, "Apply daily loss limit", group = grpR)
+
+grpD = "Display"
+showEma     = input.bool(true, "Show EMA 200", group = grpD)
+showChannel = input.bool(false, "Show 40-candle high/low channel", group = grpD)
+showLevels  = input.bool(true, "Show entry / SL / TP lines", group = grpD)
+showDetails = input.bool(true, "Show SL / TP / lots on signal labels", group = grpD)
+showExits   = input.bool(true, "Show exit labels", group = grpD)
+showIgnored = input.bool(false, "Mark signals skipped (in trade / daily limit)", group = grpD)
+showTable   = input.bool(true, "Show info table", group = grpD)
+tablePos    = input.string("Top right", "Table position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpD)
+
+// ───────────────────────────── Indicators ─────────────────────────────
+ema = ta.ema(close, emaLen)
+atr = ta.atr(atrLen)
+[diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
+hh = ta.highest(high, lookback)[1]          // previous 40 candles, current candle excluded
+ll = ta.lowest(low, lookback)[1]
+
+longCond  = close > hh and close > ema and adx >= adxMin
+shortCond = close < ll and close < ema and adx >= adxMin
+
+// ───────────────────────────── Helpers ─────────────────────────────
+feeF  = feePct / 100
+slipF = slipPct / 100
+riskPctTrade = dailyRisk / maxLosses
+
+istDay(int t) => math.floor((t + 19800000) / 86400000)        // IST = UTC+5:30
+
+lotsFor(float e, float d, float base) =>
+    float riskInr   = base * riskPctTrade / 100
+    float perLotUsd = d * lotSize + (inclCosts ? e * lotSize * (2 * feeF + slipF) : 0.0)
+    int byRisk = perLotUsd > 0 ? math.floor(riskInr / (perLotUsd * fx)) : 0
+    int byCap  = math.floor(base * maxNotional / (e * lotSize * fx))
+    math.max(0, math.min(byRisk, byCap))
+
+lossAtStop(float e, float d, int n) =>
+    n * lotSize * (d + e * (2 * feeF + slipF)) * fx
+
+profitAtTarget(float e, float d, int n, int side) =>
+    n * lotSize * (d * rr - (2 * e + side * d * rr) * feeF) * fx
+
+fmtP(float p) => str.tostring(p, format.mintick)
+fmtInr(float v) => (v < 0 ? "−₹" : "₹") + str.tostring(math.round(math.abs(v)), "#,##0")
+
+// ───────────────────────────── Trade state ─────────────────────────────
+var int   pos        = 0        // 1 long, -1 short, 0 flat
+var float entryPx    = na
+var float stopPx     = na
+var float tgtPx      = na
+var float stopDist   = na
+var int   lots       = 0
+var float riskInrTr  = 0.0
+var int   entryTime  = 0
+var int   pendSide   = 0        // signal waiting for next open
+var float pendDist   = na
+
+var float equity     = capital
+var float peakEq     = capital
+var float maxDD      = 0.0
+var int   nTrades    = 0
+var int   nWins      = 0
+var int   nLosses    = 0
+var float sumR       = 0.0
+
+var int   pnlDay     = -1       // daily-limit bookkeeping (keyed on trade entry day, IST)
+var float dayPnl     = 0.0
+var float dayStartEq = capital
+var int   lossDay    = -1
+var int   lossCount  = 0
+
+// 1) Fill a pending signal at this candle's open
+if pendSide != 0
+    float base = compound ? equity : capital
+    float fill = open * (1 + pendSide * slipF)
+    int n = lotsFor(fill, pendDist, base)
+    if n > 0
+        pos       := pendSide
+        entryPx   := fill
+        stopDist  := pendDist
+        stopPx    := entryPx - pos * stopDist
+        tgtPx     := entryPx + pos * stopDist * rr
+        lots      := n
+        riskInrTr := base * riskPctTrade / 100
+        entryTime := time
+        alert((pos == 1 ? "ENTERED LONG " : "ENTERED SHORT ") + syminfo.ticker + " @ " + fmtP(entryPx) + " | SL " + fmtP(stopPx) + " | TP(1:3) " + fmtP(tgtPx) + " | " + str.tostring(lots) + " lots", alert.freq_once_per_bar)
+    pendSide := 0
+
+// Snapshot of levels for plotting (kept on the exit candle too)
+float plotE  = pos != 0 ? entryPx : na
+float plotSL = pos != 0 ? stopPx : na
+float plotTP = pos != 0 ? tgtPx : na
+
+// 2) Exit check: stop first if a candle touches both
+bool slHit = false
+bool tpHit = false
+if pos != 0
+    slHit := pos == 1 ? low <= stopPx : high >= stopPx
+    tpHit := not slHit and (pos == 1 ? high >= tgtPx : low <= tgtPx)
+    if slHit or tpHit
+        float exitPx = slHit ? stopPx * (1 - pos * slipF) : tgtPx
+        float qty    = lots * lotSize
+        float pnl    = (pos * (exitPx - entryPx) * qty - (entryPx + exitPx) * qty * feeF) * fx
+        int eDay = istDay(entryTime)
+        if eDay != pnlDay
+            pnlDay     := eDay
+            dayPnl     := 0.0
+            dayStartEq := equity
+        dayPnl += pnl
+        if pnl < 0
+            if eDay != lossDay
+                lossDay   := eDay
+                lossCount := 0
+            lossCount += 1
+        equity  += pnl
+        peakEq  := math.max(peakEq, equity)
+        maxDD   := math.min(maxDD, (equity / peakEq - 1) * 100)
+        nTrades += 1
+        nWins   += pnl > 0 ? 1 : 0
+        nLosses += pnl > 0 ? 0 : 1
+        sumR    += pnl / riskInrTr
+        string sideTxt = pos == 1 ? "LONG" : "SHORT"
+        string msg = (slHit ? "STOP LOSS hit – " : "TARGET 1:3 hit – ") + sideTxt + " " + syminfo.ticker + " closed @ " + fmtP(exitPx) + " | P&L " + fmtInr(pnl) + " (" + str.tostring(pnl / riskInrTr, "#.##") + "R) | equity " + fmtInr(equity)
+        alert(msg, alert.freq_once_per_bar)
+        if showExits
+            bool above = (pos == 1 and tpHit) or (pos == -1 and slHit)
+            label.new(bar_index, exitPx, slHit ? "SL hit" : "TP 1:3 hit", style = above ? label.style_label_down : label.style_label_up,
+                 color = slHit ? color.new(color.red, 10) : color.new(color.green, 10), textcolor = color.white, size = size.small, tooltip = msg)
+        pos := 0
+
+// 3) New signal on the CLOSE of this candle (entry at next open)
+int nextOpen = time + timeframe.in_seconds() * 1000
+bool afterStart = nextOpen >= startTime
+int nDay = istDay(nextOpen)
+bool dayBlocked = useDaily and nDay == pnlDay and ((lossDay == pnlDay and lossCount >= maxLosses) or dayPnl <= -dayStartEq * dailyRisk / 100)
+bool flat = pos == 0 and pendSide == 0
+
+bool buySig  = barstate.isconfirmed and afterStart and flat and not dayBlocked and longCond
+bool sellSig = barstate.isconfirmed and afterStart and flat and not dayBlocked and shortCond and not buySig
+bool ignoredSig = barstate.isconfirmed and afterStart and (longCond or shortCond) and not buySig and not sellSig
+
+if buySig or sellSig
+    pendSide := buySig ? 1 : -1
+    pendDist := atrMult * atr
+    float estE = close * (1 + pendSide * slipF)
+    float estSL = estE - pendSide * pendDist
+    float estTP = estE + pendSide * pendDist * rr
+    int estLots = lotsFor(estE, pendDist, compound ? equity : capital)
+    string head = buySig ? "BUY" : "SELL"
+    string det = "\nSL " + fmtP(estSL) + "\nTP " + fmtP(estTP) + "\n" + str.tostring(estLots) + " lots"
+    string sigMsg = head + " signal " + syminfo.ticker + " 4H | enter " + (buySig ? "LONG" : "SHORT") + " at next candle open (≈" + fmtP(estE) + ") | SL " + fmtP(estSL) + " | TP(1:3) " + fmtP(estTP) + " | stop " + str.tostring(pendDist, "#") + " pts | " + str.tostring(estLots) + " lots, risk " + fmtInr((compound ? equity : capital) * riskPctTrade / 100)
+    label.new(bar_index, buySig ? low : high, head + (showDetails ? det : ""), yloc = buySig ? yloc.belowbar : yloc.abovebar,
+         style = buySig ? label.style_label_up : label.style_label_down, color = buySig ? color.new(color.green, 0) : color.new(color.red, 0),
+         textcolor = color.white, size = size.small, tooltip = sigMsg + "\n(Levels are estimates from this close; final SL/TP are set from your actual fill.)")
+    alert(sigMsg, alert.freq_once_per_bar_close)
+
+// ───────────────────────────── Plots ─────────────────────────────
+plot(showEma ? ema : na, "EMA 200", color = color.new(color.orange, 0), linewidth = 2)
+plot(showChannel ? hh : na, "40-candle high", color = color.new(color.teal, 40), style = plot.style_stepline)
+plot(showChannel ? ll : na, "40-candle low", color = color.new(color.teal, 40), style = plot.style_stepline)
+pE  = plot(showLevels ? plotE : na, "Entry", color = color.new(color.gray, 0), style = plot.style_linebr)
+pSL = plot(showLevels ? plotSL : na, "Stop loss", color = color.new(color.red, 0), style = plot.style_linebr, linewidth = 2)
+pTP = plot(showLevels ? plotTP : na, "Target 1:3", color = color.new(color.green, 0), style = plot.style_linebr, linewidth = 2)
+fill(pE, pTP, color = color.new(color.green, 88), title = "Reward zone")
+fill(pE, pSL, color = color.new(color.red, 88), title = "Risk zone")
+plotshape(showIgnored and ignoredSig, "Skipped signal", shape.circle, location.top, color.new(color.gray, 30), size = size.tiny)
+
+// ───────────────────────────── Alerts (fixed-text versions) ─────────────────────────────
+alertcondition(buySig, "BUY signal", "BTC 4H breakout BUY on {{ticker}} (close {{close}}). Enter LONG at next 4H open. SL = entry − 2×ATR, TP = entry + 3×stop.")
+alertcondition(sellSig, "SELL signal", "BTC 4H breakout SELL on {{ticker}} (close {{close}}). Enter SHORT at next 4H open. SL = entry + 2×ATR, TP = entry − 3×stop.")
+alertcondition(slHit, "Stop loss hit", "BTC 4H breakout: STOP LOSS hit on {{ticker}}. Trade closed.")
+alertcondition(tpHit, "Target 1:3 hit", "BTC 4H breakout: TARGET 1:3 hit on {{ticker}}. Trade closed.")
+
+// ───────────────────────────── Info table ─────────────────────────────
+tPos = switch tablePos
+    "Bottom right" => position.bottom_right
+    "Top left"     => position.top_left
+    "Bottom left"  => position.bottom_left
+    => position.top_right
+var table tb = table.new(tPos, 2, 18, bgcolor = color.new(#0f1420, 5), border_color = color.new(color.gray, 75), border_width = 1, frame_color = color.new(color.gray, 50), frame_width = 1)
+
+cell(int r, string k, string v, color vc) =>
+    table.cell(tb, 0, r, k, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, r, v, text_color = vc, text_size = size.small, text_halign = text.align_right)
+
+header(int r, string t) =>
+    table.cell(tb, 0, r, t, text_color = color.new(#4da3ff, 0), text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, r, "", text_size = size.small)
+
+if showTable and barstate.islast
+    color good = color.new(#2ecc8f, 0)
+    color bad  = color.new(#ff5d6c, 0)
+    color txt  = color.white
+    table.cell(tb, 0, 0, "BTC 4H Breakout", text_color = txt, text_size = size.normal, bgcolor = color.new(#1d2a42, 0), text_halign = text.align_left)
+    table.cell(tb, 1, 0, "1:3 · INR lots", text_color = txt, text_size = size.normal, bgcolor = color.new(#1d2a42, 0), text_halign = text.align_right)
+    bool is4h = timeframe.in_seconds() == 14400
+    cell(1, "Chart timeframe", is4h ? "4H ✓" : "Switch to 4H!", is4h ? good : bad)
+    string st = pos == 1 ? "LONG open" : pos == -1 ? "SHORT open" : pendSide == 1 ? "BUY – enter next open" : pendSide == -1 ? "SELL – enter next open" : dayBlocked ? "Daily limit hit – no trades" : "Flat – wait for signal"
+    cell(2, "Status", st, pos == 1 or pendSide == 1 ? good : pos == -1 or pendSide == -1 ? bad : txt)
+
+    float base = compound ? equity : capital
+    if pos != 0
+        header(3, "Open trade")
+        cell(4, "Entry", fmtP(entryPx), txt)
+        cell(5, "Stop loss (SL)", fmtP(stopPx), bad)
+        cell(6, "Target 1:3 (TP)", fmtP(tgtPx), good)
+        cell(7, "Stop distance", str.tostring(stopDist, "#") + " pts", txt)
+        cell(8, "Lots", str.tostring(lots) + "  (" + str.tostring(lots * lotSize, "#.###") + " BTC)", color.new(#4da3ff, 0))
+        cell(9, "Loss at SL", "−" + fmtInr(lossAtStop(entryPx, stopDist, lots)), bad)
+        cell(10, "Profit at TP", "+" + fmtInr(profitAtTarget(entryPx, stopDist, lots, pos)), good)
+    else
+        float d = pendSide != 0 ? pendDist : atrMult * atr
+        int n = lotsFor(close, d, base)
+        header(3, pendSide != 0 ? "Pending entry (next open)" : "Next trade if signal now")
+        cell(4, "Entry ≈", fmtP(close), txt)
+        cell(5, "SL  long | short", fmtP(close - d) + " | " + fmtP(close + d), bad)
+        cell(6, "TP  long | short", fmtP(close + d * rr) + " | " + fmtP(close - d * rr), good)
+        cell(7, "Stop distance (2×ATR)", str.tostring(d, "#") + " pts", txt)
+        cell(8, "Lots", str.tostring(n) + "  (" + str.tostring(n * lotSize, "#.###") + " BTC)", color.new(#4da3ff, 0))
+        cell(9, "Loss at SL", "−" + fmtInr(lossAtStop(close, d, n)) + "  (risk " + fmtInr(base * riskPctTrade / 100) + ")", bad)
+        cell(10, "Profit at TP", "+" + fmtInr(profitAtTarget(close, d, n, 1)), good)
+
+    header(11, "Backtest since " + str.format_time(startTime, "dd MMM yyyy", "Asia/Kolkata"))
+    cell(12, "Trades · win rate", str.tostring(nTrades) + " · " + (nTrades > 0 ? str.tostring(nWins * 100.0 / nTrades, "#.#") : "0") + "%", txt)
+    cell(13, "Wins / losses", str.tostring(nWins) + " / " + str.tostring(nLosses), txt)
+    float net = equity - capital
+    cell(14, "Net P&L", fmtInr(net) + "  (" + str.tostring(net / capital * 100, "#.#") + "%)", net >= 0 ? good : bad)
+    cell(15, "Equity · max DD", fmtInr(equity) + " · " + str.tostring(maxDD, "#.#") + "%", txt)
+    cell(16, "Expectancy", (nTrades > 0 ? str.tostring(sumR / nTrades, "#.##") : "0") + " R / trade", sumR >= 0 ? good : bad)
+    cell(17, "Risk per trade", str.tostring(riskPctTrade, "#.##") + "% = " + fmtInr(base * riskPctTrade / 100), txt)

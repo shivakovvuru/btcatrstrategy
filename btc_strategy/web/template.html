@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 4H Trend Breakout · INR Lot Calculator & Backtest</title>
+<style>
+  :root { --bg:#0f1420; --card:#171e2d; --line:#2a3447; --text:#e6eaf2; --mut:#93a0b8; --acc:#4da3ff;
+          --good:#2ecc8f; --bad:#ff5d6c; --warn:#ffb347; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:22px 28px 10px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  h3 { font-size:14px; margin:16px 0 8px; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; }
+  .sub { color:var(--mut); }
+  main { padding:0 28px 40px; display:grid; gap:18px; grid-template-columns: 360px 1fr; align-items:start; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .full { grid-column: 1 / -1; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:7px 0; color:var(--mut); }
+  label span.h { font-size:12px; color:#6f7c94; display:block; }
+  input[type=number], select { width:130px; background:#0d1320; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; text-align:right; }
+  select { text-align:left; }
+  input[type=checkbox] { transform:scale(1.15); }
+  button { background:var(--acc); color:#061325; border:0; border-radius:6px; padding:7px 12px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--acc); border:1px solid var(--acc); }
+  .seg { display:flex; gap:6px; } .seg button { flex:1; background:#0d1320; color:var(--mut); border:1px solid var(--line); }
+  .seg button.on { background:var(--acc); color:#061325; border-color:var(--acc); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .kpi { background:#0d1320; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .kpi .v { font-size:20px; font-weight:700; } .kpi .k { color:var(--mut); font-size:12px; }
+  .big { font-size:34px !important; color:var(--acc); }
+  .good { color:var(--good); } .bad { color:var(--bad); } .warnc { color:var(--warn); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th { color:var(--mut); font-weight:600; position:sticky; top:0; background:var(--card); }
+  td:first-child, th:first-child { text-align:left; }
+  tr.sel td { background:#1d2a42; } tr.click { cursor:pointer; } tr.click:hover td { background:#1a2436; }
+  .scroll { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .banner { border-radius:8px; padding:12px 14px; margin-bottom:12px; border:1px solid; }
+  .banner.bad { background:#3a1620; border-color:#7a2a38; color:#ffd0d5; }
+  .banner.good { background:#12301f; border-color:#2a6a46; color:#c8f5dc; }
+  .banner.warn { background:#3a2c12; border-color:#7a5a22; color:#ffe2b3; }
+  .formula { background:#0d1320; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-family:ui-monospace,Consolas,monospace; font-size:13px; white-space:pre-wrap; }
+  canvas { width:100%; height:320px; display:block; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; } @media (max-width:800px){ .grid2{grid-template-columns:1fr;} }
+  ul { margin:6px 0; padding-left:20px; } li { margin:3px 0; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:20px; font-size:12px; font-weight:600; }
+  .pill.L { background:#12301f; color:var(--good);} .pill.S { background:#3a1620; color:var(--bad);}
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  small { color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>BTC 4H Trend Breakout · 1:3 R:R · INR</h1>
+  <div class="sub">Lot calculator (1 lot = 0.001 BTC) and 2-year backtest (<span id="win"></span>) on Binance BTCUSDT data, trades resolved on 5-minute candles. All numbers recompute as you change inputs.</div>
+</header>
+<main>
+  <!-- ===================== INPUTS ===================== -->
+  <section class="card" id="inputs">
+    <h2>Your settings</h2>
+    <label>Capital (₹)<input type="number" id="capital" value="50000" min="1000" step="1000"></label>
+    <label><div>Daily risk (% of capital)<span class="h">Max loss allowed per IST day</span></div><input type="number" id="dailyRisk" value="2" min="0.1" max="10" step="0.1"></label>
+    <label><div>Max losing trades / day<span class="h">Risk per trade = daily risk ÷ this</span></div><input type="number" id="maxLosses" value="1" min="1" max="5" step="1"></label>
+
+    <h3>Stop loss</h3>
+    <div class="seg" id="stopMode"><button data-m="points">Fixed points</button><button data-m="atr" class="on">2 × ATR(14)</button></div>
+    <label><div>Stop distance (points = $)<span class="h" id="stopHint"></span></div><input type="number" id="stopPts" value="2000" min="10" step="10"></label>
+    <label>Reward : risk<input type="number" id="rr" value="3" disabled></label>
+
+    <h3>Trade (for the calculator)</h3>
+    <div class="seg" id="sideSeg"><button data-s="1" class="on">Long</button><button data-s="-1">Short</button></div>
+    <label><div>BTC entry price ($)<span class="h" id="priceHint"></span></div><input type="number" id="entry" step="1"></label>
+    <div class="row" style="margin:6px 0 4px"><button class="ghost" id="liveBtn">Fetch live price + 4H signal</button></div>
+    <div id="liveOut" class="sub" style="font-size:12px"></div>
+
+    <h3>Broker / costs</h3>
+    <label><div>USD → INR rate<span class="h">Delta India uses a fixed ₹85/$; market ≈ ₹92.31 (30 Nov 2026)</span></div><input type="number" id="fx" value="85" step="0.01"></label>
+    <label><div>Fee per side (%)<span class="h">0.05% taker + 18% GST = 0.059%</span></div><input type="number" id="fee" value="0.059" step="0.001"></label>
+    <label><div>Slippage per market order (%)<span class="h">Fixed at 0.02% in the backtest</span></div><input type="number" id="slip" value="0.02" step="0.01"></label>
+    <label><div>Leverage used<span class="h">For margin & liquidation check</span></div><input type="number" id="lev" value="10" min="1" max="200" step="1"></label>
+    <label><div>Max notional (× capital)<span class="h">Backtest cap on position size</span></div><input type="number" id="maxLev" value="20" min="1" step="1"></label>
+    <label>Include fees in lot sizing<input type="checkbox" id="incCosts" checked></label>
+    <label>Compound (size on current equity)<input type="checkbox" id="compound" checked></label>
+  </section>
+
+  <!-- ===================== CALCULATOR ===================== -->
+  <section class="card">
+    <h2>Lot size for your next trade</h2>
+    <div id="calcBanner"></div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">Lots to trade</div><div class="v big" id="kLots">–</div></div>
+      <div class="kpi"><div class="k">Quantity</div><div class="v" id="kQty">–</div></div>
+      <div class="kpi"><div class="k">Risk budget / trade</div><div class="v" id="kRisk">–</div></div>
+      <div class="kpi"><div class="k">Actual loss at stop</div><div class="v bad" id="kLoss">–</div></div>
+      <div class="kpi"><div class="k">Profit at target</div><div class="v good" id="kProfit">–</div></div>
+      <div class="kpi"><div class="k">Net R:R after fees</div><div class="v" id="kNetRR">–</div></div>
+      <div class="kpi"><div class="k">Stop price</div><div class="v" id="kStop">–</div></div>
+      <div class="kpi"><div class="k">Target price (3R)</div><div class="v" id="kTarget">–</div></div>
+      <div class="kpi"><div class="k">+1R lock (trailing modes)</div><div class="v" id="kLock">–</div></div>
+      <div class="kpi"><div class="k">Notional (₹)</div><div class="v" id="kNotional">–</div></div>
+      <div class="kpi"><div class="k">Margin at leverage</div><div class="v" id="kMargin">–</div></div>
+      <div class="kpi"><div class="k">Est. liquidation</div><div class="v" id="kLiq">–</div></div>
+      <div class="kpi"><div class="k">Fees as % of loss</div><div class="v" id="kCostShare">–</div></div>
+    </div>
+    <h3>Calculation</h3>
+    <div class="formula" id="formula"></div>
+  </section>
+
+  <!-- ===================== BACKTEST ===================== -->
+  <section class="card full">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Backtest: 4H, <span id="btTitle"></span></h2>
+      <div class="row">
+      <label style="margin:0">Stop
+        <select id="variant" style="width:220px">
+          <option value="200">200 points</option><option value="300">300 points</option>
+          <option value="500">500 points</option><option value="750">750 points</option>
+          <option value="1000">1000 points</option><option value="1500">1500 points</option>
+          <option value="2000">2000 points</option><option value="ATR" selected>2 × ATR(14) (recommended)</option>
+        </select></label>
+      <label style="margin:0">Exit
+        <select id="exitMode" style="width:230px">
+          <option value="fixed" selected>Fixed 1:3 target (recommended)</option>
+          <option value="t500">At 3R lock +1R, then trail every 500 pts</option>
+          <option value="swing">At 3R lock +1R, then trail 4H swings</option>
+        </select></label>
+      </div>
+    </div>
+    <p class="sub" style="margin:6px 0 12px">The backtest uses your capital, daily risk, losing-trades limit, FX, fee, max notional, sizing and compounding settings. Stop size and exit mode can only be the pre-simulated values in these dropdowns.</p>
+    <div id="btBanner"></div>
+    <div class="kpis" id="btKpis"></div>
+    <div class="grid2" style="margin-top:16px">
+      <div><h3>Equity (₹) and drawdown</h3><canvas id="chart"></canvas></div>
+      <div>
+        <h3>By year</h3><table id="yearTbl"></table>
+        <h3>All stops × exits with your settings: return (win rate). Click to select.</h3>
+        <table id="cmpTbl"></table>
+      </div>
+    </div>
+    <h3>Trade log (times in IST)</h3>
+    <div class="scroll"><table id="tradeTbl"></table></div>
+  </section>
+
+  <!-- ===================== RULES ===================== -->
+  <section class="card full">
+    <h2>Strategy rules</h2>
+    <div class="grid2">
+      <div>
+        <h3>Indicators (4H candles, UTC session: 00/04/08/12/16/20 UTC = 05:30/09:30/13:30/17:30/21:30/01:30 IST)</h3>
+        <ul>
+          <li><b>Trend:</b> EMA(200) of close</li>
+          <li><b>Breakout:</b> highest high / lowest low of the previous 40 candles (current candle excluded)</li>
+          <li><b>Strength:</b> ADX(14) ≥ 20</li>
+          <li><b>Volatility:</b> ATR(14), Wilder smoothing</li>
+        </ul>
+        <h3>Entry: checked only when a 4H candle closes</h3>
+        <table>
+          <tr><th></th><th style="text-align:left">LONG</th><th style="text-align:left">SHORT</th></tr>
+          <tr><td>1</td><td style="text-align:left">Close &gt; 40-candle high</td><td style="text-align:left">Close &lt; 40-candle low</td></tr>
+          <tr><td>2</td><td style="text-align:left">Close &gt; EMA(200)</td><td style="text-align:left">Close &lt; EMA(200)</td></tr>
+          <tr><td>3</td><td style="text-align:left">ADX(14) ≥ 20</td><td style="text-align:left">ADX(14) ≥ 20</td></tr>
+          <tr><td>Order</td><td style="text-align:left" colspan="2">Market order at the open of the next 4H candle. One position at a time.</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>Exit</h3>
+        <ul>
+          <li><b>Stop loss:</b> entry ∓ stop distance (fixed points, or 2 × ATR(14) of the signal candle). Never moved.</li>
+          <li><b>Take profit (recommended, “Fixed 1:3”):</b> entry ± 3 × stop distance (limit order). Place stop and target as a bracket (OCO) right after entry. No other exits.</li>
+          <li><b>Trailing alternatives (tested, weaker):</b> no target. When price reaches 3R, move the stop to entry ± 1R. Then either
+            raise it 500 points for every further 500-point move (“trail every 500 pts”), or move it to each newly confirmed 4H swing low (long) / swing high (short) (“trail 4H swings”).
+            A swing low is a 4H low below the 2 candles before it and not above the 2 after it. It only counts once the 2nd later candle has closed.</li>
+        </ul>
+        <h3>Risk management</h3>
+        <ul>
+          <li><b>Risk per trade</b> = daily risk % ÷ max losing trades per day (default 2% ÷ 1 = 2% = ₹1,000 on ₹50,000).</li>
+          <li><b>Daily stop:</b> no new trades for the rest of the IST day once the day's losses reach the daily risk, or the losing-trade count is reached.</li>
+          <li><b>Lots</b> = floor(risk ₹ ÷ (loss per lot in $ × USD/INR)). Loss per lot = stop points × 0.001 + fees and slippage (when “include fees” is on). Always round down.</li>
+          <li>Position notional is capped at the max-notional multiple of capital.</li>
+          <li>Pick leverage so the liquidation price is well beyond the stop. The calculator warns you if it isn’t.</li>
+        </ul>
+      </div>
+    </div>
+    <h3>Caveats</h3>
+    <ul class="sub">
+      <li>Parameters (40 / 200 / ADX 20 / 2×ATR) were chosen on the same 2 years that are tested here. This is not a true out-of-sample test. Paper trade first.</li>
+      <li>When a 5-minute candle touched both stop and target, the stop is assumed to fill first. Real stops can fill worse than the stop price.</li>
+      <li>Binance spot prices stand in for Delta India BTCUSD perpetual prices. Funding payments are not included.</li>
+      <li>This is a backtest for education, not financial advice.</li>
+    </ul>
+    <p class="sub" style="font-size:12px">Data: Binance public API, generated <span id="gen"></span>. Fee and ₹85/$ figures: <a style="color:var(--acc)" href="https://perpscale.com/" target="_blank" rel="noopener">PerpScale</a>, <a style="color:var(--acc)" href="https://www.delta.exchange/blog/how-to-minimize-your-crypto-trading-fees-and-keep-more-profit" target="_blank" rel="noopener">Delta Exchange</a>. Check them in your own account.</p>
+  </section>
+</main>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+const DATA = /*__DATA__*/;
+const $ = id => document.getElementById(id);
+const inr = v => (v < 0 ? "−" : "") + "₹" + Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+const usd = v => "$" + v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const pct = (v, d = 1) => (v > 0 ? "+" : "") + v.toFixed(d) + "%";
+const cls = v => v > 0 ? "good" : v < 0 ? "bad" : "";
+const fmtIst = s => new Date((s + 19800) * 1000).toISOString().slice(0, 16).replace("T", " ");
+
+let stopMode = "atr", side = 1, liveAtr = DATA.meta.last_atr || null, selVariant = "ATR";
+if (liveAtr) $("stopPts").value = Math.round(2 * liveAtr);
+const STOPS = ["200","300","500","750","1000","1500","2000","ATR"];
+const MODES = { fixed: "Fixed 1:3", t500: "Trail 500", swing: "Trail swing" };
+$("win").textContent = DATA.meta.window;
+$("gen").textContent = DATA.meta.generated;
+$("entry").value = Math.round(DATA.meta.last_price);
+$("priceHint").textContent = "Last close in data: " + usd(DATA.meta.last_price);
+
+document.querySelectorAll("#stopMode button").forEach(b => b.onclick = () => {
+  stopMode = b.dataset.m;
+  document.querySelectorAll("#stopMode button").forEach(x => x.classList.toggle("on", x === b));
+  if (stopMode === "atr") {
+    if (liveAtr) $("stopPts").value = Math.round(2 * liveAtr);
+    $("variant").value = "ATR";
+  } else if (["200","300","500","750","1000","1500","2000"].includes(String(+$("stopPts").value))) {
+    $("variant").value = String(+$("stopPts").value);
+  }
+  render();
+});
+document.querySelectorAll("#sideSeg button").forEach(b => b.onclick = () => {
+  side = +b.dataset.s;
+  document.querySelectorAll("#sideSeg button").forEach(x => x.classList.toggle("on", x === b));
+  renderCalc();
+});
+$("stopPts").addEventListener("input", () => {
+  const v = String(+$("stopPts").value);
+  if (stopMode === "points" && [...$("variant").options].some(o => o.value === v)) $("variant").value = v;
+  render();
+});
+document.querySelectorAll("#inputs input").forEach(el => el.addEventListener("input", render));
+$("variant").addEventListener("change", render);
+$("exitMode").addEventListener("change", render);
+
+function opts() {
+  return {
+    capital: +$("capital").value, dailyRisk: +$("dailyRisk").value, maxLosses: Math.max(1, Math.round(+$("maxLosses").value)),
+    fx: +$("fx").value, fee: +$("fee").value / 100, slip: +$("slip").value / 100, maxLev: +$("maxLev").value,
+    includeCosts: $("incCosts").checked, compounding: $("compound").checked,
+  };
+}
+
+function renderCalc() {
+  const o = opts();
+  const entry = +$("entry").value, stopDist = +$("stopPts").value;
+  $("stopHint").textContent = entry ? `= ${(stopDist / entry * 100).toFixed(2)}% of price` + (liveAtr ? ` · live 2×ATR ≈ ${Math.round(2 * liveAtr)}` : "") : "";
+  const r = BTE.sizeTrade({ ...o, entry, stopDist, rr: 3, side, leverage: +$("lev").value });
+  $("kLots").textContent = r.lots;
+  $("kQty").textContent = r.qty.toFixed(3) + " BTC";
+  $("kRisk").textContent = inr(r.riskInr) + ` (${r.perTradePct.toFixed(2)}%)`;
+  $("kLoss").textContent = "−" + inr(r.lossInr).replace("₹", "₹") + ` (${r.lossPct.toFixed(2)}%)`;
+  $("kProfit").textContent = "+" + inr(r.profitInr);
+  $("kNetRR").textContent = "1 : " + r.netRR.toFixed(2);
+  $("kStop").textContent = usd(r.stop);
+  $("kTarget").textContent = usd(r.target);
+  $("kLock").textContent = usd(entry + side * stopDist);
+  $("kNotional").textContent = inr(r.notionalInr) + ` (${r.effLev.toFixed(1)}×)`;
+  $("kMargin").textContent = inr(r.marginInr);
+  $("kLiq").textContent = usd(r.liq);
+  $("kLiq").className = "v " + (r.liqBeforeStop ? "bad" : "");
+  $("kCostShare").textContent = r.costShare.toFixed(0) + "%";
+  $("kCostShare").className = "v " + (r.costShare > 15 ? "warnc" : "");
+
+  const msgs = [];
+  if (r.lots === 0) msgs.push(["bad", "Risk budget is smaller than the loss of one lot. Increase capital/risk or reduce the stop."]);
+  if (r.lots > 0 && r.lots === r.levLots && r.levLots < r.riskLots) msgs.push(["warn", `Size capped by max notional (${o.maxLev}× capital). Risk-based size would be ${r.riskLots} lots.`]);
+  if (r.marginInr > o.capital) msgs.push(["bad", `Margin ${inr(r.marginInr)} exceeds capital at ${$("lev").value}× leverage. Raise leverage or reduce lots.`]);
+  if (r.liqBeforeStop) msgs.push(["bad", "Liquidation is closer than your stop at this leverage. Lower the leverage."]);
+  if (r.costShare > 15) msgs.push(["warn", `Fees + slippage are ${r.costShare.toFixed(0)}% of every losing trade. A tight stop makes costs eat the 1:3 (net R:R is 1:${r.netRR.toFixed(2)}).`]);
+  if (!o.includeCosts && r.lots) msgs.push(["warn", `Fees not included in sizing: real loss at stop is ${inr(r.lossInr)}, above the ${inr(r.riskInr)} budget.`]);
+  $("calcBanner").innerHTML = msgs.map(([c, m]) => `<div class="banner ${c}">${m}</div>`).join("");
+
+  const fxs = o.fx.toFixed(2);
+  $("formula").textContent =
+`Risk per trade  = ${inr(o.capital)} × ${o.dailyRisk}% ÷ ${o.maxLosses} = ${inr(r.riskInr)}
+Loss per lot    = ${stopDist} pts × 0.001 = $${r.priceRiskUsd.toFixed(4)}` +
+(o.includeCosts ? `
+  + fees/slip   = ${entry} × 0.001 × (2 × ${(o.fee*100).toFixed(3)}% + ${(o.slip*100).toFixed(2)}%) = $${r.costUsd.toFixed(4)}` : "") + `
+  = $${r.sizingUsd.toFixed(4)} × ₹${fxs} = ₹${(r.sizingUsd * o.fx).toFixed(2)} per lot
+Lots            = floor(${r.riskInr.toFixed(0)} ÷ ${(r.sizingUsd * o.fx).toFixed(2)}) = ${r.riskLots}` +
+(r.lots !== r.riskLots ? `  → capped to ${r.lots}` : "") + `
+Stop / Target   = ${entry} ${side > 0 ? "−" : "+"} ${stopDist} = ${r.stop.toFixed(0)}  /  ${entry} ${side > 0 ? "+" : "−"} ${stopDist * 3} = ${r.target.toFixed(0)}`;
+}
+
+let lastRun = null;
+function renderBacktest() {
+  const o = opts();
+  selVariant = $("variant").value;
+  const mode = $("exitMode").value;
+  const run = BTE.simulate(DATA.cands[`${selVariant}_${mode}`], o);
+  const s = BTE.summary(run.trades, o.capital);
+  lastRun = { run, s, o };
+  const label = selVariant === "ATR" ? "2 × ATR(14) stop" : `${selVariant}-point stop`;
+  $("btTitle").textContent = `${label}, ${MODES[mode]}, ${inr(o.capital)}, ${o.dailyRisk}% daily risk`;
+
+  if (!s.trades) { $("btKpis").innerHTML = ""; $("btBanner").innerHTML = `<div class="banner bad">No trades: risk budget too small for one lot.</div>`; return; }
+  const be = 100 / (1 + Math.abs(s.avg_win_R / (s.avg_loss_R || -1)));
+  $("btBanner").innerHTML = s.net_inr < 0
+    ? `<div class="banner bad"><b>This setting lost money:</b> ${inr(s.net_inr)} (${pct(s.ret_pct)}). Win rate ${s.win_rate.toFixed(1)}% is below the ${be.toFixed(1)}% needed at the realised ${s.avg_win_R.toFixed(2)}R average win.` +
+      (selVariant !== "ATR" ? ` A fixed ${selVariant}-point stop is inside normal 4H noise, so most trades are stopped out before the move develops.` : "") + `</div>`
+    : `<div class="banner good"><b>Profitable:</b> ${inr(s.net_inr)} (${pct(s.ret_pct)}) over 2 years. Buy &amp; hold over the same window: ${pct(DATA.meta.bh_ret_pct)}.</div>`;
+  const k = [
+    ["Net P&L", inr(s.net_inr), cls(s.net_inr)], ["Return", pct(s.ret_pct), cls(s.ret_pct)], ["Final equity", inr(s.final_equity), ""],
+    ["Max drawdown", s.max_dd_pct.toFixed(1) + "%", "bad"], ["Trades", s.trades, ""], ["Wins / losses", `${s.wins} / ${s.losses}`, ""],
+    ["Win rate", s.win_rate.toFixed(1) + "%", ""], ["Avg win / loss", `${s.avg_win_R.toFixed(2)}R / ${s.avg_loss_R.toFixed(2)}R`, ""],
+    ["Expectancy", (s.expectancy_R >= 0 ? "+" : "") + s.expectancy_R.toFixed(2) + "R", cls(s.expectancy_R)],
+    ["Profit factor", s.pf == null ? "∞" : s.pf.toFixed(2), s.pf >= 1 ? "good" : "bad"], ["Longest losing streak", s.max_loss_streak, ""],
+    ["Lots (min / avg / max)", `${s.min_lots} / ${s.avg_lots.toFixed(1)} / ${s.max_lots}`, ""], ["Avg hold", s.avg_hold_h.toFixed(1) + " h", ""],
+    ["Signals skipped (daily limit)", run.skippedDaily, ""],
+  ];
+  $("btKpis").innerHTML = k.map(([a, b, c]) => `<div class="kpi"><div class="k">${a}</div><div class="v ${c}">${b}</div></div>`).join("");
+
+  $("yearTbl").innerHTML = "<tr><th>Period</th><th>Trades</th><th>Wins</th><th>P&L</th><th>Return</th></tr>" +
+    BTE.yearly(run.trades).map(y => `<tr><td>${y.label}</td><td>${y.n}</td><td>${y.wins}</td><td class="${cls(y.pnl)}">${inr(y.pnl)}</td><td class="${cls(y.pct)}">${pct(y.pct)}</td></tr>`).join("");
+
+  $("cmpTbl").innerHTML = "<tr><th>Stop</th>" + Object.values(MODES).map(m => `<th>${m}</th>`).join("") + "</tr>" +
+    STOPS.map(v => "<tr>" + `<td>${v === "ATR" ? "2×ATR" : v + " pts"}</td>` + Object.keys(MODES).map(m => {
+      const x = BTE.summary(BTE.simulate(DATA.cands[`${v}_${m}`], o).trades, o.capital);
+      const sel = v === selVariant && m === mode ? " style=\"background:#1d2a42;outline:1px solid var(--acc)\"" : "";
+      return `<td class="click ${cls(x.ret_pct || 0)}" data-v="${v}" data-m="${m}" title="DD ${x.trades ? x.max_dd_pct.toFixed(1) : "–"}%, ${x.trades || 0} trades"${sel}>` +
+        (x.trades ? `${pct(x.ret_pct)} <small>(${x.win_rate.toFixed(0)}%)</small>` : "–") + "</td>";
+    }).join("") + "</tr>").join("");
+  document.querySelectorAll("#cmpTbl td.click").forEach(td => { td.style.cursor = "pointer"; td.onclick = () => { $("variant").value = td.dataset.v; $("exitMode").value = td.dataset.m; render(); }; });
+
+  let eq = o.capital;
+  $("tradeTbl").innerHTML = "<tr><th>#</th><th>Entry (IST)</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target / 3R</th><th>Exit</th><th>Exit (IST)</th><th>Result</th><th>Lots</th><th>Risk ₹</th><th>P&L ₹</th><th>R</th><th>Equity ₹</th></tr>" +
+    run.trades.map((t, i) => { eq += t.pnl; const st = t.entry - t.side * t.sd, tg = t.entry + t.side * t.sd * 3;
+      return `<tr><td>${i + 1}</td><td>${fmtIst(t.et)}</td><td><span class="pill ${t.side > 0 ? "L" : "S"}">${t.side > 0 ? "LONG" : "SHORT"}</span></td>
+      <td>${t.entry.toFixed(0)}</td><td>${st.toFixed(0)}</td><td>${tg.toFixed(0)}</td><td>${t.exit.toFixed(0)}</td><td>${fmtIst(t.xt)}</td>
+      <td class="${t.reason === "SL" ? "bad" : t.pnl > 0 ? "good" : ""}">${t.reason}</td><td>${t.lots}</td><td>${inr(t.riskInr)}</td>
+      <td class="${cls(t.pnl)}">${inr(t.pnl)}</td><td class="${cls(t.R)}">${t.R.toFixed(2)}</td><td>${inr(eq)}</td></tr>`; }).join("");
+  drawChart(run.trades, o.capital);
+}
+
+function drawChart(trades, capital) {
+  const cv = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  if (!trades.length) return;
+  const pts = [{ t: trades[0].et, e: capital }]; let e = capital;
+  for (const t of trades) { e += t.pnl; pts.push({ t: t.xt, e }); }
+  const padL = 70, padR = 10, padT = 10, eqH = H * 0.68, ddTop = eqH + 26, ddH = H - ddTop - 22;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const emin = Math.min(...pts.map(p => p.e), capital), emax = Math.max(...pts.map(p => p.e), capital);
+  const X = t => padL + (t - t0) / (t1 - t0 || 1) * (W - padL - padR);
+  const Y = v => padT + (emax - v) / (emax - emin || 1) * (eqH - padT);
+  g.font = "11px system-ui"; g.fillStyle = "#93a0b8"; g.strokeStyle = "#2a3447"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) { const v = emin + (emax - emin) * k / 4, y = Y(v);
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke(); g.fillText(inr(v), 4, y + 4); }
+  g.setLineDash([4, 4]); g.strokeStyle = "#93a0b8"; g.beginPath(); g.moveTo(padL, Y(capital)); g.lineTo(W - padR, Y(capital)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = pts[pts.length - 1].e >= capital ? "#2ecc8f" : "#ff5d6c"; g.lineWidth = 2; g.beginPath();
+  pts.forEach((p, i) => { const x = X(p.t), y = Y(p.e); if (i) { g.lineTo(x, Y(pts[i - 1].e)); g.lineTo(x, y); } else g.moveTo(x, y); }); g.stroke();
+  // drawdown
+  let peak = capital; const dd = pts.map(p => { peak = Math.max(peak, p.e); return (p.e / peak - 1) * 100; });
+  const dmin = Math.min(...dd, -1);
+  const YD = v => ddTop + (v / dmin) * ddH;
+  g.fillStyle = "rgba(255,93,108,.45)"; g.beginPath(); g.moveTo(X(pts[0].t), YD(0));
+  pts.forEach((p, i) => { if (i) g.lineTo(X(p.t), YD(dd[i - 1])); g.lineTo(X(p.t), YD(dd[i])); });
+  g.lineTo(X(t1), YD(0)); g.closePath(); g.fill();
+  g.fillStyle = "#93a0b8"; g.fillText("0%", 4, YD(0) + 4); g.fillText(dmin.toFixed(1) + "%", 4, YD(dmin) + 4);
+  // x labels
+  for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; const s = new Date(t * 1000).toISOString().slice(0, 7);
+    g.fillText(s, Math.min(X(t) - 18, W - 50), H - 6); }
+}
+
+$("liveBtn").onclick = async () => {
+  $("liveOut").textContent = "Fetching from Binance…";
+  try {
+    const r = await fetch("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=4h&limit=1000");
+    const k = await r.json();
+    const bars = k.slice(0, -1).map(x => ({ t: x[0], h: +x[2], l: +x[3], c: +x[4] })); // drop the still-forming candle
+    const s = BTE.liveSignal(bars, DATA.meta.params);
+    const last = +k[k.length - 1][4];
+    liveAtr = s.atr;
+    $("entry").value = Math.round(last);
+    if (stopMode === "atr") $("stopPts").value = Math.round(2 * s.atr);
+    const ist = new Date(s.time + 4 * 3600 * 1000 + 19800 * 1000).toISOString().slice(0, 16).replace("T", " ");
+    $("liveOut").innerHTML = `Price ${usd(last)} · last closed 4H candle (closed ${ist} IST): close ${usd(s.close)}, EMA200 ${usd(s.ema)}, ADX ${s.adx.toFixed(1)}, ` +
+      `40-bar high ${usd(s.hh)} / low ${usd(s.ll)}, ATR ${usd(s.atr)} → <b class="${s.signal === "LONG" ? "good" : s.signal === "SHORT" ? "bad" : ""}">${s.signal === "NONE" ? "No signal" : s.signal + " signal"}</b>`;
+    if (s.signal !== "NONE") { side = s.signal === "LONG" ? 1 : -1; document.querySelectorAll("#sideSeg button").forEach(x => x.classList.toggle("on", +x.dataset.s === side)); }
+    render();
+  } catch (e) { $("liveOut").textContent = "Could not reach Binance (" + e.message + "). Enter the price manually."; }
+};
+
+function render() { renderCalc(); renderBacktest(); }
+window.addEventListener("resize", () => lastRun && drawChart(lastRun.run.trades, lastRun.o.capital));
+render();
+</script>
+</body>
+</html>

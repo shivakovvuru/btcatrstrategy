@@ -1,0 +1,17 @@
+# secrets – never commit
+.env
+**/.env
+!**/.env.example
+
+# runtime data of the trading bot (database, settings, screenshots)
+delta_algo/data/
+
+# python / editor junk
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.idea/
+.kiro/
+Thumbs.db

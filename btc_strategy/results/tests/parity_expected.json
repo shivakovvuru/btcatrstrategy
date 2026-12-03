@@ -1,0 +1,138 @@
+[
+ {
+  "variant": "300_fixed",
+  "opts": {
+   "capital": 50000,
+   "dailyRisk": 2.0,
+   "maxLosses": 1,
+   "fx": 85.0,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 157,
+  "net_inr": -33900.721468884876,
+  "max_dd_pct": -70.46510124944754
+ },
+ {
+  "variant": "300_fixed",
+  "opts": {
+   "capital": 50000,
+   "dailyRisk": 2.0,
+   "maxLosses": 2,
+   "fx": 92.31,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": false,
+   "compounding": false
+  },
+  "trades": 168,
+  "net_inr": -41589.34702149198,
+  "max_dd_pct": -88.8254444529312
+ },
+ {
+  "variant": "ATR_fixed",
+  "opts": {
+   "capital": 50000,
+   "dailyRisk": 2.0,
+   "maxLosses": 1,
+   "fx": 85.0,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 78,
+  "net_inr": 25199.681995577994,
+  "max_dd_pct": -12.477256348036093
+ },
+ {
+  "variant": "ATR_fixed",
+  "opts": {
+   "capital": 200000,
+   "dailyRisk": 1.0,
+   "maxLosses": 1,
+   "fx": 85.0,
+   "fee": 0.000236,
+   "slip": 0.0002,
+   "maxLev": 5.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 78,
+  "net_inr": 57497.6395757368,
+  "max_dd_pct": -6.6439686818824395
+ },
+ {
+  "variant": "1000_fixed",
+  "opts": {
+   "capital": 75000,
+   "dailyRisk": 3.0,
+   "maxLosses": 3,
+   "fx": 88.0,
+   "fee": 0.0005,
+   "slip": 0.0002,
+   "maxLev": 10.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 134,
+  "net_inr": -3041.7970840399967,
+  "max_dd_pct": -19.37048545226664
+ },
+ {
+  "variant": "ATR_t500",
+  "opts": {
+   "capital": 50000,
+   "dailyRisk": 2.0,
+   "maxLosses": 1,
+   "fx": 85.0,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 62,
+  "net_inr": 9943.126399612502,
+  "max_dd_pct": -12.291206509033659
+ },
+ {
+  "variant": "ATR_swing",
+  "opts": {
+   "capital": 50000,
+   "dailyRisk": 2.0,
+   "maxLosses": 1,
+   "fx": 85.0,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": true,
+   "compounding": true
+  },
+  "trades": 61,
+  "net_inr": 15084.251895569505,
+  "max_dd_pct": -11.520171651319988
+ },
+ {
+  "variant": "300_swing",
+  "opts": {
+   "capital": 100000,
+   "dailyRisk": 1.5,
+   "maxLosses": 2,
+   "fx": 90.0,
+   "fee": 0.00059,
+   "slip": 0.0002,
+   "maxLev": 20.0,
+   "includeCosts": true,
+   "compounding": false
+  },
+  "trades": 165,
+  "net_inr": -44508.52521669598,
+  "max_dd_pct": -50.68964562285239
+ }
+]

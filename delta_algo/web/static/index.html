@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 4H Algo · Delta Exchange India</title>
+<style>
+:root{--bg:#0f1420;--card:#171e2d;--line:#2a3447;--text:#e6eaf2;--mut:#93a0b8;--acc:#4da3ff;--good:#2ecc8f;--bad:#ff5d6c;--warn:#ffb347}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header h1{font-size:18px;margin:0 8px 0 0}
+.badge{padding:3px 10px;border-radius:20px;font-weight:700;font-size:12px;letter-spacing:.04em}
+.b-paper{background:#1d2a42;color:var(--acc)}.b-testnet{background:#3a2c12;color:var(--warn)}.b-live{background:#5a1420;color:#fff;animation:pulse 2s infinite}
+@keyframes pulse{50%{background:#8a1e30}}
+.b-on{background:#12301f;color:var(--good)}.b-off{background:#2a2f3a;color:var(--mut)}
+.spacer{flex:1}
+main{padding:18px 22px 40px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;grid-column:span 4;min-width:0}
+.w6{grid-column:span 6}.w8{grid-column:span 8}.w12{grid-column:1/-1}
+@media(max-width:1100px){.card,.w6,.w8{grid-column:1/-1}}
+h2{font-size:14px;margin:0 0 12px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px}.kv div:nth-child(odd){color:var(--mut)}.kv div:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.big{font-size:26px;font-weight:700}
+.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}.mut{color:var(--mut)}
+button{background:var(--acc);color:#061325;border:0;border-radius:6px;padding:8px 13px;font-weight:600;cursor:pointer;font:inherit;font-weight:600}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+button.red{background:var(--bad);color:#fff}button.green{background:var(--good);color:#04210f}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{background:#0d1320;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit;width:100%}
+label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.checks{list-style:none;padding:0;margin:8px 0 0}.checks li{padding:6px 8px;border-radius:6px;margin:4px 0;background:#0d1320;border:1px solid var(--line)}
+.checks li b{display:inline-block;width:22px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{color:var(--mut);font-weight:600}
+td:first-child,th:first-child{text-align:left}
+.scroll{max-height:330px;overflow:auto}
+.ev{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.ev .trade{color:var(--good)}.ev .warn{color:var(--warn)}.ev .error{color:var(--bad)}
+.banner{border-radius:8px;padding:10px 12px;margin:0 0 10px;border:1px solid}
+.banner.bad{background:#3a1620;border-color:#7a2a38}.banner.warn{background:#3a2c12;border-color:#7a5a22}.banner.good{background:#12301f;border-color:#2a6a46}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.tick{display:inline-block;width:16px;text-align:center}
+small{color:var(--mut)}
+#toast{position:fixed;right:18px;bottom:18px;max-width:420px;padding:12px 14px;border-radius:8px;display:none;z-index:9;background:#1d2a42;border:1px solid var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>BTC 4H Breakout · 1:3</h1>
+  <span id="modeBadge" class="badge b-paper">PAPER</span>
+  <span id="botBadge" class="badge b-off">STOPPED</span>
+  <span class="mut" id="clock"></span>
+  <span class="spacer"></span>
+  <button class="green" id="startBtn">Start bot</button>
+  <button class="ghost" id="stopBtn">Stop bot</button>
+  <button class="red" id="killBtn" title="Stop bot, cancel orders, close position">Kill switch</button>
+  <button class="ghost" id="logoutBtn">Log out</button>
+</header>
+<main>
+  <div class="w12" id="banners"></div>
+
+  <!-- signal -->
+  <section class="card">
+    <h2>Market & signal (4H)</h2>
+    <div class="big" id="price">–</div><small id="priceSub"></small>
+    <div class="kv" style="margin-top:10px">
+      <div>Last closed candle</div><div id="sTime">–</div>
+      <div>Close</div><div id="sClose">–</div>
+      <div>EMA 200</div><div id="sEma">–</div>
+      <div>ADX 14</div><div id="sAdx">–</div>
+      <div>40-candle high / low</div><div id="sHL">–</div>
+      <div>2 × ATR (stop)</div><div id="sStop">–</div>
+      <div>Signal</div><div id="sSig">–</div>
+      <div>Action</div><div id="sAct">–</div>
+      <div>Next 4H close</div><div id="sNext">–</div>
+    </div>
+    <div id="sChecks" style="margin-top:10px;font-size:13px"></div>
+  </section>
+
+  <!-- position -->
+  <section class="card">
+    <h2>Open position</h2>
+    <div id="posBox"><span class="mut">Flat – waiting for a signal.</span></div>
+  </section>
+
+  <!-- account -->
+  <section class="card">
+    <h2>Account & risk</h2>
+    <div class="kv">
+      <div>Sizing capital</div><div id="aCap">–</div>
+      <div>Wallet (Delta)</div><div id="aWallet">–</div>
+      <div>Risk per trade</div><div id="aRisk">–</div>
+      <div>Today (IST)</div><div id="aDay">–</div>
+      <div>Bot trades · win rate</div><div id="aStats">–</div>
+      <div>Realised P&L</div><div id="aPnl">–</div>
+    </div>
+    <h2 style="margin-top:16px">Next trade at current price</h2>
+    <div class="kv" id="preview"></div>
+  </section>
+
+  <!-- API keys -->
+  <section class="card w6" id="keysCard">
+    <h2>Delta API keys & connection</h2>
+    <div class="row">
+      <div style="flex:1"><label>Environment</label>
+        <select id="kEnv"><option value="testnet">TESTNET (Delta India demo account)</option><option value="live">LIVE (real money)</option></select></div>
+    </div>
+    <div id="kSaved" class="mut" style="margin:8px 0"></div>
+    <label>API key</label><input id="kKey" autocomplete="off" spellcheck="false" placeholder="paste API key">
+    <label>API secret</label><input id="kSecret" type="password" autocomplete="new-password" spellcheck="false" placeholder="paste API secret">
+    <div class="row" style="margin-top:10px">
+      <button id="kTest">Test connection</button>
+      <button class="green" id="kSave">Save keys</button>
+      <button class="ghost" id="kTestSaved">Test saved keys</button>
+      <button class="ghost" id="kDelete">Remove saved keys</button>
+    </div>
+    <small style="display:block;margin-top:8px">"Test connection" is read-only (wallet, position, orders, leverage). Nothing is traded. Keys are stored only in this PC's <code>.env</code> file. The secret is never shown again.</small>
+    <ul class="checks" id="kChecks"></ul>
+    <div id="kIp" class="mut" style="margin-top:6px"></div>
+  </section>
+
+  <!-- mode -->
+  <section class="card w6">
+    <h2>Trading mode</h2>
+    <div class="row">
+      <div style="flex:1"><label>Mode</label>
+        <select id="mSel"><option value="paper">PAPER – simulated fills, no orders</option><option value="testnet">TESTNET – real orders on the demo account</option><option value="live">LIVE – real orders, real money</option></select></div>
+      <div style="align-self:flex-end"><button id="mApply">Switch mode</button></div>
+    </div>
+    <div class="kv" style="margin-top:12px">
+      <div>Testnet key</div><div id="mTk">–</div>
+      <div>Live key</div><div id="mLk">–</div>
+      <div>Live trading permitted</div><div id="mLa">–</div>
+      <div>Telegram alerts</div><div id="mTg">–</div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="allowLive">Allow live trading</button>
+      <button class="ghost" id="denyLive">Disable live trading</button>
+    </div>
+    <h2 style="margin-top:18px">Exchange self-test</h2>
+    <small>Places a 1-lot BTCUSD long with SL −1% and TP +1%, checks that both orders exist on Delta, then closes the position. Run it on TESTNET first. It needs a flat account and a stopped bot.</small>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="testBracket">Run bracket test</button><button class="ghost" id="evalNow">Check signal now</button></div>
+    <ul class="checks" id="tbOut"></ul>
+  </section>
+
+  <!-- settings -->
+  <section class="card w12">
+    <h2>Risk & execution settings</h2>
+    <form id="setForm" class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))"></form>
+    <div class="row" style="margin-top:12px"><button id="saveSet">Save settings</button>
+      <small id="stratTxt"></small></div>
+  </section>
+
+  <!-- trades -->
+  <section class="card w8">
+    <h2>Trades (<span id="tMode"></span>)</h2>
+    <div class="scroll"><table id="tTbl"></table></div>
+  </section>
+  <section class="card">
+    <h2>Event log</h2>
+    <div class="scroll ev" id="evBox"></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const inr = v => v == null || isNaN(v) ? "–" : (v < 0 ? "−₹" : "₹") + Math.abs(v).toLocaleString("en-IN", {maximumFractionDigits: 0});
+const px = v => v == null || v === "" || isNaN(+v) ? "–" : "$" + (+v).toLocaleString("en-US", {maximumFractionDigits: 1});
+const ist = s => s ? new Date((+s + 19800) * 1000).toISOString().slice(0, 16).replace("T", " ") : "–";
+const cls = v => v > 0 ? "good" : v < 0 ? "bad" : "";
+let S = null, settingsDirty = false;
+
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg; t.style.borderColor = bad ? "var(--bad)" : "var(--acc)";
+  t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000);
+}
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-Requested-With": "algo"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  if (r.status === 401) { location.href = "/login"; throw new Error("login"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.detail || r.statusText);
+  return j;
+}
+async function act(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); await refresh(); return r; }
+  catch (e) { if (e.message !== "login") toast(e.message, true); }
+}
+
+function renderChecks(el, checks) {
+  el.innerHTML = (checks || []).map(c => `<li><b class="${c.ok ? "good" : "bad"}">${c.ok ? "✓" : "✗"}</b><b style="width:auto">${c.item}</b> – <span class="${c.ok ? "" : "bad"}">${c.detail}</span></li>`).join("");
+}
+
+function render(s) {
+  S = s;
+  const m = s.mode;
+  $("modeBadge").textContent = m.toUpperCase(); $("modeBadge").className = "badge b-" + m;
+  $("botBadge").textContent = s.enabled ? "RUNNING" : "STOPPED"; $("botBadge").className = "badge " + (s.enabled ? "b-on" : "b-off");
+  $("startBtn").disabled = s.enabled; $("stopBtn").disabled = !s.enabled;
+  $("clock").textContent = ist(s.now) + " IST";
+
+  const b = [];
+  if (s.setup_error) b.push(["bad", "Cannot reach Delta: " + s.setup_error + " (retrying)"]);
+  if (m === "live") b.push(["bad", "<b>LIVE MODE</b>: the bot places real orders with real money."]);
+  if (s.external_position) b.push(["warn", `Delta shows a ${s.product?.symbol} position of ${s.external_position.size} lots that the bot did not open. The bot will not enter new trades until it is closed.`]);
+  if (s.trade && s.protection && !s.protection.sl_ok) b.push(["bad", "Open position has NO stop-loss on the exchange. The bot is trying to re-attach it."]);
+  if (s.daily && s.daily.blocked) b.push(["warn", "Daily loss limit reached: " + s.daily.reason + ". No new entries today."]);
+  if (m !== "paper" && !s.env[m === "live" ? "live_key" : "testnet_key"]) b.push(["warn", `No ${m} API key saved. Add it in “Delta API keys”.`]);
+  $("banners").innerHTML = b.map(([c, t]) => `<div class="banner ${c}">${t}</div>`).join("");
+
+  const t = s.ticker || {};
+  $("price").textContent = px(t.mark || t.last);
+  $("priceSub").textContent = t.bid ? `bid ${px(t.bid)} · ask ${px(t.ask)} · ${s.product?.symbol || ""} (${m === "testnet" ? "testnet" : "Delta India"})` : "";
+  const g = s.signal;
+  if (g) {
+    $("sTime").textContent = ist(g.close_ts) + " IST";
+    $("sClose").textContent = px(g.close); $("sEma").textContent = px(g.ema);
+    $("sAdx").textContent = g.adx.toFixed(1); $("sHL").textContent = px(g.hh) + " / " + px(g.ll);
+    $("sStop").textContent = Math.round(g.stop_dist).toLocaleString() + " pts";
+    $("sSig").innerHTML = `<b class="${g.side > 0 ? "good" : g.side < 0 ? "bad" : ""}">${g.signal}</b>`;
+    $("sAct").textContent = g.action || "–";
+    const c = g.checks || {}, y = v => `<span class="tick ${v ? "good" : "mut"}">${v ? "✓" : "·"}</span>`;
+    $("sChecks").innerHTML = `<div>LONG: ${y(c.long_breakout)} close > 40-high ${y(c.long_trend)} close > EMA200 ${y(c.adx_ok)} ADX ≥ 20</div>
+      <div>SHORT: ${y(c.short_breakout)} close < 40-low ${y(c.short_trend)} close < EMA200 ${y(c.adx_ok)} ADX ≥ 20</div>`;
+  }
+  const left = Math.max(0, s.next_eval - s.now);
+  $("sNext").textContent = s.next_close ? `${ist(s.next_close).slice(11)} IST (check in ${Math.floor(left / 3600)}h ${Math.floor(left % 3600 / 60)}m)` : "–";
+
+  const tr = s.trade;
+  if (tr) {
+    const p = s.protection || {}, side = tr.side > 0 ? "LONG" : "SHORT";
+    $("posBox").innerHTML = `<div class="big ${tr.side > 0 ? "good" : "bad"}">${side} ${tr.lots} lots</div>
+      <div class="kv" style="margin-top:8px">
+        <div>Entry</div><div>${px(tr.entry_price)} <small>${ist(tr.entry_time)}</small></div>
+        <div>Stop loss</div><div class="bad">${px(tr.sl)}</div>
+        <div>Target 1:3</div><div class="good">${px(tr.tp)}</div>
+        <div>Stop distance</div><div>${Math.round(tr.stop_dist).toLocaleString()} pts</div>
+        <div>Risk budget</div><div>${inr(tr.risk_inr)}</div>
+        <div>Unrealised P&L</div><div class="${cls(s.upnl)}">${inr(s.upnl)}</div>
+        <div>SL on exchange</div><div>${m === "paper" ? "simulated" : p.sl_ok ? '<span class="good">✓ ' + px(p.sl) + "</span>" : '<span class="bad">✗ missing</span>'}</div>
+        <div>TP on exchange</div><div>${m === "paper" ? "simulated" : p.tp_ok ? '<span class="good">✓ ' + px(p.tp) + "</span>" : '<span class="warn">✗ missing</span>'}</div>
+      </div>`;
+  } else $("posBox").innerHTML = `<span class="mut">Flat – waiting for a signal.</span>`;
+
+  const st = s.settings;
+  $("aCap").textContent = inr(s.capital);
+  $("aWallet").textContent = s.wallet ? `${s.wallet.asset} ${(+s.wallet.balance).toFixed(2)} ≈ ${inr(s.wallet.balance_inr)}` : (m === "paper" ? "not used in paper" : "–");
+  $("aRisk").textContent = `${(st.daily_risk_pct / st.max_losses_per_day).toFixed(2)}% = ${inr(s.capital * st.daily_risk_pct / st.max_losses_per_day / 100)}`;
+  $("aDay").innerHTML = s.daily ? `<span class="${cls(s.daily.today_pnl)}">${inr(s.daily.today_pnl)}</span> ${s.daily.blocked ? '<span class="warn">(limit hit)</span>' : ""}` : "–";
+  $("aStats").textContent = s.stats ? `${s.stats.trades} · ${s.stats.win_rate.toFixed(1)}%` : "–";
+  $("aPnl").innerHTML = `<span class="${cls(s.realised)}">${inr(s.realised)}</span>`;
+  const pv = s.preview;
+  $("preview").innerHTML = pv ? `<div>Lots</div><div><b style="color:var(--acc);font-size:18px">${pv.lots}</b> (${(pv.lots * (s.product?.contract_value || 0.001)).toFixed(3)} BTC)</div>
+     <div>Stop distance</div><div>${Math.round(pv.stop_dist).toLocaleString()} pts</div>
+     <div>Loss at SL</div><div class="bad">${inr(-pv.loss_at_sl_inr)}</div>
+     <div>Long SL / TP</div><div>${px(pv.long[0])} / ${px(pv.long[1])}</div>
+     <div>Short SL / TP</div><div>${px(pv.short[0])} / ${px(pv.short[1])}</div>
+     <div>Margin @ ${st.leverage}x</div><div>${inr(pv.margin_inr)}</div>` : `<div class="mut">after the first 4H check</div><div></div>`;
+
+  $("mTk").textContent = s.env.testnet_key || "not saved"; $("mLk").textContent = s.env.live_key || "not saved";
+  $("mLa").innerHTML = s.env.live_allowed ? '<span class="warn">yes</span>' : "no";
+  $("mTg").textContent = s.env.telegram ? "on" : "off (optional)";
+  if (document.activeElement !== $("mSel")) $("mSel").value = m;
+
+  if (!settingsDirty) renderSettings(s);
+  $("stratTxt").textContent = `Strategy (fixed): ${s.strategy.timeframe} · ${s.strategy.lookback}-candle breakout · EMA ${s.strategy.ema_len} · ADX ≥ ${s.strategy.adx_min} · stop ${s.strategy.atr_mult}×ATR(${s.strategy.atr_len}) · target 1:${s.strategy.rr}`;
+
+  $("tMode").textContent = m;
+  $("tTbl").innerHTML = "<tr><th>#</th><th>Entry (IST)</th><th>Side</th><th>Lots</th><th>Entry</th><th>SL</th><th>TP</th><th>Exit</th><th>Result</th><th>P&L</th><th>R</th></tr>" +
+    (s.trades || []).map(x => `<tr><td>${x.id}</td><td>${ist(x.entry_time || x.signal_time)}</td><td class="${x.side > 0 ? "good" : "bad"}">${x.side > 0 ? "LONG" : "SHORT"}</td>
+      <td>${x.lots ?? "–"}</td><td>${px(x.entry_price)}</td><td>${px(x.sl)}</td><td>${px(x.tp)}</td><td>${px(x.exit_price)}</td>
+      <td class="${x.exit_reason === "TP" ? "good" : x.exit_reason === "SL" ? "bad" : ""}" title="${x.note || ""}">${x.status === "closed" ? x.exit_reason : x.status}</td>
+      <td class="${cls(x.pnl_inr)}">${x.pnl_inr == null ? "–" : inr(x.pnl_inr)}</td><td>${x.r_mult == null ? "–" : x.r_mult.toFixed(2)}</td></tr>`).join("");
+  $("evBox").innerHTML = (s.events || []).map(e => `<div class="${e.level}">${ist(e.ts).slice(5)} ${e.level === "info" ? "" : e.level.toUpperCase() + " "}${e.msg.replace(/</g, "&lt;")}</div>`).join("");
+}
+
+function renderSettings(s) {
+  const f = s.fields, v = s.settings;
+  $("setForm").innerHTML = Object.entries(f).filter(([k]) => k !== "symbol").map(([k, d]) => {
+    let input;
+    if (typeof d.default === "boolean") input = `<select name="${k}"><option value="true" ${v[k] ? "selected" : ""}>yes</option><option value="false" ${!v[k] ? "selected" : ""}>no</option></select>`;
+    else if (k === "stop_trigger") input = `<select name="${k}">${["last_traded_price", "mark_price"].map(o => `<option ${v[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+    else input = `<input name="${k}" type="number" step="any" min="${d.min}" max="${d.max}" value="${v[k]}">`;
+    return `<div><label title="${d.help}">${d.help}</label>${input}</div>`;
+  }).join("");
+  $("setForm").oninput = () => settingsDirty = true;
+}
+
+async function refresh() {
+  try { render(await api("/api/status")); } catch (e) { if (e.message !== "login") toast("status: " + e.message, true); }
+}
+async function refreshKeys() {
+  try {
+    const k = await api("/api/keys"), e = $("kEnv").value;
+    $("kSaved").innerHTML = k[e].saved ? `Saved ${e} key: <b>${k[e].key}</b>` : `No ${e} key saved yet.`;
+  } catch (e) {}
+}
+
+// ------------------------------------------------------------- controls
+$("startBtn").onclick = () => {
+  if (S.mode === "live" && !confirm("Start the bot in LIVE mode? It will place real orders.")) return;
+  act(() => api("/api/bot", {on: true}), "Bot started");
+};
+$("stopBtn").onclick = () => act(() => api("/api/bot", {on: false}), "Bot stopped (open position keeps its SL/TP on the exchange)");
+$("killBtn").onclick = () => {
+  const c = prompt("KILL SWITCH: stop the bot, cancel all BTCUSD orders and close the position at market.\nType KILL to confirm:");
+  if (c) act(() => api("/api/kill", {confirm: c}), "Kill switch executed");
+};
+$("logoutBtn").onclick = async () => { await api("/api/logout", {}); location.href = "/login"; };
+$("mApply").onclick = () => {
+  const mode = $("mSel").value; let confirmTxt = "";
+  if (mode === "live") { confirmTxt = prompt("Switch to LIVE (real money)? Type LIVE to confirm:"); if (!confirmTxt) return; }
+  act(() => api("/api/mode", {mode, confirm: confirmTxt}), "Mode: " + mode.toUpperCase());
+};
+$("allowLive").onclick = () => {
+  const c = prompt("Permit LIVE trading with real money on this PC? Type ALLOW LIVE:"); if (c) act(() => api("/api/live-allowed", {allow: true, confirm: c}), "Live trading permitted");
+};
+$("denyLive").onclick = () => act(() => api("/api/live-allowed", {allow: false}), "Live trading disabled");
+$("testBracket").onclick = async () => {
+  let confirmTxt = "";
+  if (S.mode === "live") { confirmTxt = prompt("This places a REAL 1-lot order (~₹" + Math.round((S.ticker.mark || 0) * 0.001 * S.settings.fx) + " notional). Type TEST LIVE:"); if (!confirmTxt) return; }
+  else if (!confirm("Place a 1-lot test trade on " + S.mode.toUpperCase() + " and close it?")) return;
+  $("tbOut").innerHTML = "<li>running…</li>";
+  const r = await act(() => api("/api/test-bracket", {confirm: confirmTxt}));
+  if (r) renderChecks($("tbOut"), [...r.steps.map(x => ({ok: !/NO|fail/i.test(x), item: "", detail: x})), {ok: r.ok, item: "Result", detail: r.ok ? "PASSED" : "FAILED"}]);
+  else $("tbOut").innerHTML = "";
+};
+$("evalNow").onclick = () => act(() => api("/api/evaluate", {}), "Signal re-checked");
+$("saveSet").onclick = async () => {
+  const body = {};
+  new FormData($("setForm")).forEach((v, k) => body[k] = v);
+  const r = await act(() => api("/api/settings", body), "Settings saved");
+  if (r) settingsDirty = false;
+};
+
+// ------------------------------------------------------------- keys
+$("kEnv").onchange = () => { $("kChecks").innerHTML = ""; $("kIp").textContent = ""; refreshKeys(); };
+async function keyTest(useSaved) {
+  const body = {env: $("kEnv").value};
+  if (!useSaved) { body.key = $("kKey").value.trim(); body.secret = $("kSecret").value.trim(); }
+  $("kChecks").innerHTML = "<li>checking…</li>";
+  try {
+    const r = await api("/api/keys/test", body);
+    renderChecks($("kChecks"), r.checks);
+    $("kIp").innerHTML = r.ip ? `This PC's public IP: <b>${r.ip}</b> – it must be in the key's whitelist on Delta.` : "";
+    toast(r.ok ? "Connection OK" : "Connection check failed – see the list", !r.ok);
+  } catch (e) { $("kChecks").innerHTML = ""; toast(e.message, true); }
+}
+$("kTest").onclick = () => keyTest(false);
+$("kTestSaved").onclick = () => keyTest(true);
+$("kSave").onclick = async () => {
+  const env = $("kEnv").value;
+  if (env === "live" && !confirm("Save LIVE (real-money) API keys on this PC?")) return;
+  const r = await act(() => api("/api/keys/save", {env, key: $("kKey").value.trim(), secret: $("kSecret").value.trim()}), env + " keys saved");
+  if (r) { $("kKey").value = ""; $("kSecret").value = ""; refreshKeys(); keyTest(true); }
+};
+$("kDelete").onclick = async () => {
+  const env = $("kEnv").value;
+  if (!confirm("Remove the saved " + env + " API key from this PC?")) return;
+  await act(() => api("/api/keys/delete", {env}), env + " keys removed"); refreshKeys();
+};
+
+refresh(); refreshKeys();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
